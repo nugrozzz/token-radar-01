@@ -1,8 +1,8 @@
-// Launch Radar v2 entry for token-radar-01 (Node 22, standard library only).
+// Launch Radar entry for token-radar-01 (Node 22, standard library only).
 //
 // Reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>), fits the
-// evidence model in lib/model.ts (Huber size curve for value-if-launches, logistic model
-// for launch odds, held-out proof computed in the same run), writes the ranked board to
+// evidence model in lib/model.ts (ridge size curve on ratio-trimmed clean comps for
+// value-if-launches, logistic model for launch odds, held-out proof in the same run),
 // /output/board.json and the dashboard dataset to /output/data.js, copies dashboard/ and
 // screenshots/ to /output, and writes /output/dossier.json with the vendored make.fun
 // library — the summary the judge reads.
@@ -32,7 +32,7 @@ function arg(name: string, fallback: string): string {
 const inputArg = arg('input', '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
 if (!existsSync(inputFile)) {
-  process.stderr.write(`launch radar v2: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
+  process.stderr.write(`launch radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
   process.exit(2);
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
@@ -41,7 +41,7 @@ const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
 const { board, radar } = buildRadar(snapshot);
 const issue = boardIssue(board, snapshot);
 if (issue !== null) {
-  process.stderr.write(`launch radar v2: the model wrote a board the gate refuses: ${issue}\n`);
+  process.stderr.write(`launch radar: the model wrote a board the gate refuses: ${issue}\n`);
   process.exit(1);
 }
 
@@ -66,21 +66,21 @@ function copyFiles(from: string, to: string): string[] {
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 const shots = copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 if (shots.length < 3) {
-  process.stderr.write(`launch radar v2: screenshots/ holds ${shots.length} images: hand in 3, the cover, a detail view and the proof view\n`);
+  process.stderr.write(`launch radar: screenshots/ holds ${shots.length} images: hand in 3, the cover, a detail view and the proof view\n`);
   process.exit(1);
 }
 if (shots.length > SCREENSHOT_CAPS.max) {
-  process.stderr.write(`launch radar v2: screenshots/ holds ${shots.length} images: hand in at most ${SCREENSHOT_CAPS.max}\n`);
+  process.stderr.write(`launch radar: screenshots/ holds ${shots.length} images: hand in at most ${SCREENSHOT_CAPS.max}\n`);
   process.exit(1);
 }
 for (const name of shots) {
   if (!IMAGE_NAME.test(name)) {
-    process.stderr.write(`launch radar v2: screenshots/${name}: a name is letters, digits and . _ -, 1 to 128 characters\n`);
+    process.stderr.write(`launch radar: screenshots/${name}: a name is letters, digits and . _ -, 1 to 128 characters\n`);
     process.exit(1);
   }
   const bytes = statSync(join(here, 'screenshots', name)).size;
   if (bytes > SCREENSHOT_CAPS.max_bytes) {
-    process.stderr.write(`launch radar v2: screenshots/${name} is ${bytes} bytes: the gate's cap is ${SCREENSHOT_CAPS.max_bytes} per image\n`);
+    process.stderr.write(`launch radar: screenshots/${name} is ${bytes} bytes: the gate's cap is ${SCREENSHOT_CAPS.max_bytes} per image\n`);
     process.exit(1);
   }
 }
@@ -89,11 +89,10 @@ writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEX
 
 const e = radar.evidence;
 process.stdout.write(
-  `launch radar v2: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored ` +
-    `(${radar.early_size} early, ${e.peers_positive} positive-mcap peers fitted the size curve a=${e.value_fit.a} b=${e.value_fit.b})\n` +
-    `evidence: LOO median miss x${e.loo.v2.median_miss} (v1 x${e.loo.v1.median_miss}, flat x${e.loo.flat.median_miss}, placebo x${e.loo.placebo.median_miss}); ` +
-    `walk-forward x${e.walk_forward.v2.median_miss} vs v1 x${e.walk_forward.v1.median_miss}; ` +
-    `odds CV AUC ${e.odds.cv_auc} Brier ${e.odds.cv_brier} (base ${e.odds.base_brier})\n` +
+  `launch radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored ` +
+    `(${e.clean_comps} clean comps fitted, odds on ${e.odds_universe} peers)\n` +
+    `evidence: WF miss x${e.wf.median_miss} LOO x${e.loo.median_miss} (full-peer WF x${e.full_wf.median_miss}, flat x${e.flat.median_miss}, placebo x${e.placebo.median_miss}); ` +
+    `odds CV AUC ${e.odds_cv_auc} Brier ${e.odds_cv_brier} (base ${e.odds_base_brier}); terms kept value ${e.value_kept} odds ${e.odds_kept}\n` +
     `title claim: ${e.title_claim}\n` +
-    `launch radar v2: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')}, ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
+    `launch radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')}, ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );
