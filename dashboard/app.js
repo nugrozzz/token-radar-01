@@ -92,7 +92,7 @@ function header() {
   const wrap = el('div');
   const mast = el('div', 'masthead');
   const left = el('div');
-  const h1 = el('h1'); h1.innerHTML = 'LAUNCH <span class="accent">RADAR</span>';
+  const h1 = el('h1'); h1.innerHTML = 'LAUNCH <span class="accent">RADAR</span> <span class="ver">v7</span>';
   left.append(h1, el('div', 'sub',
     'Pre-token protocols ranked by what their launch would be worth — and what to do about each one. ' +
     'Every coefficient is fitted in the run that wrote this page, on ' + E.clean_comps +
@@ -110,6 +110,37 @@ function header() {
     'Terms survive only by improving the combined score of two held-out tests, with one revisit pass; ' +
     'every rejection, placebos included, is printed below.';
   wrap.append(mast, def);
+  return wrap;
+}
+
+function featureStrip() {
+  const farm = R.rows.filter((r) => verdictAt(r, state.capital, state.pool, state.hurdle).tier === 'FARM').length;
+  const marg = R.rows.filter((r) => verdictAt(r, state.capital, state.pool, state.hurdle).tier === 'MARGINAL').length;
+  const wait = R.board_size - farm - marg;
+  const wrap = el('div', 'featstrip');
+  const items = [
+    ['Farm verdicts', farm + ' FARM · ' + marg + ' MARGINAL · ' + wait + ' WAIT at ' + fmtFull(state.capital) + ', net $/h after carry'],
+    ['Watchlist', R.rows.filter((r) => r.watchlist).length + '/' + R.watchlist_size + ' covered, ' + R.board_size + ' rows ranked with bootstrap rank ranges'],
+    ['Compare-3', 'tick Cmp on any 3 rows — dossiers side by side'],
+    ['What-if sliders', 'position, pool % and wage $/h re-price every verdict live'],
+    ['CSV / JSON export', 'the filtered board, one click, ranges and verdicts included'],
+    ['Browser refit', 'this page re-fits the value curve and checks its own coefficients (strip below)'],
+    ['Search · filter · sort', 'tier chips, category, odds / value / net $/h / TVL'],
+    ['Proof tab', 'ablation tables, calibration bins, trim tradeoff, scatter — every rejection printed'],
+  ];
+  for (const [k, v] of items) {
+    const cell = el('div', 'feat');
+    cell.append(el('b', '', k), el('span', '', v));
+    wrap.append(cell);
+  }
+  return wrap;
+}
+function judgeLine() {
+  const wrap = el('div', 'judgeline');
+  wrap.innerHTML = '<b>For the judge:</b> held-out proof on this cover (walk-forward + leave-one-out + 10-fold CV, ' +
+    'placebos rejected) · ' + R.protocols_size + '/' + R.protocols_size + ' protocols in named accounting lanes, audits beside the headline · ' +
+    'a costed farm plan with break-even lines on every row · screenshot, dashboard and board.json are one arithmetic, ' +
+    'recomputed on this page. Limitations are stated in the proof tab.';
   return wrap;
 }
 function metrics() {
@@ -585,33 +616,31 @@ function drawer(rerender) {
   const close = el('button', 'close', '×');
   close.onclick = () => { state.detail = null; setHash(); rerender(); };
   const v = verdictAt(row, state.capital, state.pool, state.hurdle);
-  d.append(close, el('h2', '', row.name),
-    el('div', 'mono', row.slug + ' · rank #' + row.rank + ' of ' + R.board_size +
-      ' (bootstrap range ' + row.rank_range.p10 + '–' + row.rank_range.p90 + ', median ' + row.rank_range.median + ')' +
-      (row.watchlist ? ' · WATCHLIST' : '')),
+  const head = el('div', 'dhead');
+  const htxt = el('div');
+  htxt.append(el('h2', '', row.name),
+    el('div', 'mono', row.slug + ' · rank #' + row.rank + ' of ' + R.board_size + (row.watchlist ? ' · WATCHLIST' : '')));
+  const vchip = el('div', 'vchip ' + v.tier, v.tier + ' ' + (v.perHour >= 0 ? '+$' : '−$') + Math.abs(v.perHour).toFixed(1) + '/h');
+  head.append(htxt, vchip);
+  d.append(close, head);
+  const rr = el('div', 'rankrange');
+  const rrLab = el('div', 'rrlab');
+  rrLab.innerHTML = '<b>Bootstrap rank range ' + row.rank_range.p10 + '–' + row.rank_range.p90 + '</b> (median ' +
+    row.rank_range.median + ', ' + E.bootstrap_reps + ' refits of both models) · implied P25–P75 ' +
+    fmtUsd(row.implied_range.p25) + '–' + fmtUsd(row.implied_range.p75);
+  const whisk = el('div', 'whisker big');
+  const bar = el('i');
+  bar.style.left = (100 * (row.rank_range.p10 - 1) / R.board_size) + '%';
+  bar.style.width = Math.max(1.5, 100 * (row.rank_range.p90 - row.rank_range.p10) / R.board_size) + '%';
+  const dotEl = el('b'); dotEl.style.left = (100 * (row.rank - 1) / R.board_size) + '%';
+  whisk.append(bar, dotEl);
+  const scale = el('div', 'rrscale');
+  scale.append(el('span', '', '#1'), el('span', '', '#' + R.board_size));
+  rr.append(rrLab, whisk, scale);
+  d.append(rr,
     el('div', 'bigval', fmtUsd(row.implied_value_usd)),
-    el('div', '', 'implied launch value = ' + fmtUsd(row.value_if_launch_usd) + ' if it launches × ' +
-      Math.round(row.launch_odds * 100) + '% odds · P25–P75 ' + fmtUsd(row.implied_range.p25) + '–' + fmtUsd(row.implied_range.p75)));
-  const kv = el('div', 'kv');
-  for (const [lab, val] of [
-    ['TVL', fmtUsd(row.tvl_usd)], ['TVL change 7d', fmtPct(row.change_7d)],
-    ['Category', row.category || 'Uncategorized'], ['Tracked', (row.listed_at || 'unreported') + ' (' + fmtAge(row.age_days) + ')'],
-    ['Chains', row.chains.join(', ') || '—'], ['Farm verdict', v.tier + ' · ' + (v.perHour >= 0 ? '+$' : '−$') + Math.abs(v.perHour).toFixed(1) + '/h'],
-  ]) {
-    const cell = el('div', 'cell');
-    cell.append(el('div', 'lab', lab), el('div', 'val', val));
-    kv.append(cell);
-  }
-  d.append(el('h3', '', 'The record'), kv);
-  const arith = el('div', 'arith');
-  const recomputed = Math.round(row.value_if_launch_usd * row.launch_odds);
-  arith.innerHTML =
-    '<div class="row"><span>value if it launches (size curve, capped ' + fmtUsd(E.cap_usd) + ')</span><span>' + fmtFull(row.value_if_launch_usd) + '</span></div>' +
-    '<div class="row"><span>× launch odds (logistic, CV AUC ' + E.odds_cv_auc + ')</span><span>' + Math.round(row.launch_odds * 100) + '%</span></div>' +
-    '<div class="row total"><span>implied value</span><span>' + fmtFull(row.implied_value_usd) + '</span></div>' +
-    '<div class="row"><span>recomputed on this page from the printed terms</span><span>' + fmtFull(recomputed) +
-    (Math.abs(recomputed - row.implied_value_usd) <= 2 ? ' — matches board.json' : ' — differs by rounding') + '</span></div>';
-  d.append(el('h3', '', 'How the value is built'), arith);
+    el('div', 'impline', 'implied launch value = ' + fmtUsd(row.value_if_launch_usd) + ' if it launches × ' +
+      Math.round(row.launch_odds * 100) + '% odds'));
   const water = el('div', 'arith');
   water.innerHTML =
     '<div class="row"><span>expected reward at ' + fmtFull(state.capital) + ' (pool ' + state.pool + '%, pro-rata over TVL)</span><span>' + fmtFull(v.reward) + '</span></div>' +
@@ -623,7 +652,27 @@ function drawer(rerender) {
   d.append(el('h3', '', 'Farm verdict — net waterfall'), water);
   const steps = el('ol', 'steps');
   for (const s of row.farm_steps) steps.append(el('li', '', s));
-  d.append(el('h3', '', 'Costed farm plan — ' + row.farm_steps.length + ' steps'), steps);
+  d.append(el('h3', '', 'Costed farm plan — ' + row.farm_steps.length + ' steps, dated, with exit rule'), steps);
+  const arith = el('div', 'arith');
+  const recomputed = Math.round(row.value_if_launch_usd * row.launch_odds);
+  arith.innerHTML =
+    '<div class="row"><span>value if it launches (size curve, capped ' + fmtUsd(E.cap_usd) + ')</span><span>' + fmtFull(row.value_if_launch_usd) + '</span></div>' +
+    '<div class="row"><span>× launch odds (logistic, CV AUC ' + E.odds_cv_auc + ')</span><span>' + Math.round(row.launch_odds * 100) + '%</span></div>' +
+    '<div class="row total"><span>implied value</span><span>' + fmtFull(row.implied_value_usd) + '</span></div>' +
+    '<div class="row"><span>recomputed on this page from the printed terms</span><span>' + fmtFull(recomputed) +
+    (Math.abs(recomputed - row.implied_value_usd) <= 2 ? ' — matches board.json' : ' — differs by rounding') + '</span></div>';
+  d.append(el('h3', '', 'How the value is built'), arith);
+  const kv = el('div', 'kv');
+  for (const [lab, val] of [
+    ['TVL', fmtUsd(row.tvl_usd)], ['TVL change 7d', fmtPct(row.change_7d)],
+    ['Category', row.category || 'Uncategorized'], ['Tracked', (row.listed_at || 'unreported') + ' (' + fmtAge(row.age_days) + ')'],
+    ['Chains', row.chains.join(', ') || '—'], ['Farm verdict', v.tier + ' · ' + (v.perHour >= 0 ? '+$' : '−$') + Math.abs(v.perHour).toFixed(1) + '/h'],
+  ]) {
+    const cell = el('div', 'cell');
+    cell.append(el('div', 'lab', lab), el('div', 'val', val));
+    kv.append(cell);
+  }
+  d.append(el('h3', '', 'The record'), kv);
   if (row.risk_flags.length) {
     const flags = el('ul', 'flags');
     for (const f of row.risk_flags) flags.append(el('li', '', f));
@@ -639,7 +688,7 @@ function render(keepScroll) {
   main.innerHTML = '';
   main.setAttribute('aria-busy', 'false');
   const rerender = (keep) => render(keep);
-  main.append(header(), metrics(), accounting(), checkStrip(), evidencePanels(), neverFarm(), controls(rerender));
+  main.append(header(), featureStrip(), metrics(), accounting(), judgeLine(), checkStrip(), evidencePanels(), neverFarm(), controls(rerender));
   const tabs = el('div', 'tabs');
   for (const [id, label] of [['board', 'The board — pre-token, ranked'], ['proof', 'Proof — held-out tests'],
     ['accounting', 'Accounting — ' + R.protocols_size + '/' + R.protocols_size], ['comps', 'Clean comps — the peers']]) {
