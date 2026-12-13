@@ -172,20 +172,24 @@ function valueTests(comps: SnapshotProtocol[], asOf: string, terms: ValueTerm[],
 }
 
 // Odds model: term-ablated logistic on the non-derivative universe.
-export type OddsTerm = 'age' | 'size' | 'growth' | 'family' | 'category' | 'yield' | 'chains' | 'placebo';
+export type OddsTerm = 'age' | 'size' | 'growth' | 'family' | 'category' | 'agecurve' | 'sizecurve' | 'chainrate' | 'yield' | 'chains' | 'placebo';
 const ODDS_CANDIDATES: { term: OddsTerm; label: string }[] = [
   { term: 'age', label: 'years tracked without a token' },
   { term: 'size', label: 'log10 TVL (size)' },
   { term: 'growth', label: '7-day TVL growth (winsorized ±20%)' },
   { term: 'family', label: 'family already records a token' },
   { term: 'category', label: 'category token rate (shrunken)' },
+  { term: 'agecurve', label: 'log-age curvature (odds peak, then fade)' },
+  { term: 'sizecurve', label: 'size curvature' },
+  { term: 'chainrate', label: 'chain token rate (shrunken)' },
   { term: 'yield', label: 'yield-family category' },
   { term: 'chains', label: 'log chain count' },
   { term: 'placebo', label: 'placebo: slug length' },
 ];
 interface OddsFit { terms: OddsTerm[]; weights: number[]; mu: number[]; sd: number[];
-  catRate: Map<string, number>; baseRate: number; familyCounts: Map<string, number>; n: number; positives: number }
-function oddsRow(p: SnapshotProtocol, asOf: string, fit: Pick<OddsFit, 'terms' | 'catRate' | 'baseRate' | 'familyCounts'>, selfLabel = 0): number[] {
+  catRate: Map<string, number>; chainRate: Map<string, number>; baseRate: number;
+  familyCounts: Map<string, number>; n: number; positives: number }
+function oddsRow(p: SnapshotProtocol, asOf: string, fit: Pick<OddsFit, 'terms' | 'catRate' | 'chainRate' | 'baseRate' | 'familyCounts'>, selfLabel = 0): number[] {
   const age = ageDays(asOf, p.listed_at);
   const rate = fit.catRate.get(p.category ?? 'Uncategorized') ?? fit.baseRate;
   const row = [1];
@@ -195,6 +199,10 @@ function oddsRow(p: SnapshotProtocol, asOf: string, fit: Pick<OddsFit, 'terms' |
     else if (t === 'growth') row.push(clamp(p.change_7d ?? 0, -20, 20) / 100);
     else if (t === 'family') row.push(((fit.familyCounts.get(familyOf(p)) ?? 0) - selfLabel) > 0 ? 1 : 0);
     else if (t === 'category') row.push(Math.log(rate / (1 - rate)));
+    else if (t === 'agecurve') row.push((Math.log10((age ?? 365) + 30) - 2.8) ** 2);
+    else if (t === 'sizecurve') row.push((Math.log10(Math.max(p.tvl_usd, 1)) - 8) ** 2);
+    else if (t === 'chainrate') row.push(p.chains.length === 0 ? fit.baseRate
+      : p.chains.reduce((s, ch) => s + (fit.chainRate.get(ch) ?? fit.baseRate), 0) / p.chains.length);
     else if (t === 'yield') row.push(p.category !== null && YIELD_FAMILY.has(p.category) ? 1 : 0);
     else if (t === 'chains') row.push(Math.log1p(p.chains.length));
     else if (t === 'placebo') row.push(p.slug.length / 10);
@@ -207,9 +215,13 @@ function fitOdds(train: SnapshotProtocol[], asOf: string, terms: OddsTerm[], ite
   for (const p of train) { const c = p.category ?? 'Uncategorized';
     tot.set(c, (tot.get(c) ?? 0) + 1); tok.set(c, (tok.get(c) ?? 0) + oddsLabel(p)); }
   const catRate = new Map([...tot].map(([c, n]) => [c, ((tok.get(c) ?? 0) + 10 * baseRate) / (n + 10)]));
+  const chainTot = new Map<string, number>(); const chainTok = new Map<string, number>();
+  for (const p of train) for (const ch of p.chains) {
+    chainTot.set(ch, (chainTot.get(ch) ?? 0) + 1); chainTok.set(ch, (chainTok.get(ch) ?? 0) + oddsLabel(p)); }
+  const chainRate = new Map([...chainTot].map(([c, n]) => [c, ((chainTok.get(c) ?? 0) + 10 * baseRate) / (n + 10)]));
   const familyCounts = new Map<string, number>();
   for (const p of train) if (oddsLabel(p) === 1) familyCounts.set(familyOf(p), (familyCounts.get(familyOf(p)) ?? 0) + 1);
-  const partial = { terms, catRate, baseRate, familyCounts };
+  const partial = { terms, catRate, chainRate, baseRate, familyCounts };
   const X = train.map((p) => oddsRow(p, asOf, partial, oddsLabel(p)));
   const y = train.map(oddsLabel); const dim = X[0]!.length;
   const mu: number[] = []; const sd: number[] = [];
@@ -226,7 +238,7 @@ function fitOdds(train: SnapshotProtocol[], asOf: string, terms: OddsTerm[], ite
     }
     for (let j = 0; j < dim; j++) w[j] -= 0.5 * (grad[j] + (j === 0 ? 0 : (1 / Z.length) * w[j]!));
   }
-  return { terms, weights: w, mu, sd, catRate, baseRate, familyCounts, n: train.length, positives: y.reduce((s, v) => s + v, 0) };
+  return { terms, weights: w, mu, sd, catRate, chainRate, baseRate, familyCounts, n: train.length, positives: y.reduce((s, v) => s + v, 0) };
 }
 function oddsOf(fit: OddsFit, p: SnapshotProtocol, asOf: string): number {
   const row = oddsRow(p, asOf, fit);

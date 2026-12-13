@@ -133,3 +133,9 @@ footer{color:var(--muted);font-size:11.5px;margin-top:16px;border-top:1px solid 
 .whisker.big b{top:-3px;height:15px;width:3px}
 .rrscale{display:flex;justify-content:space-between;font:10px var(--mono);color:var(--muted)}
 @media(max-width:1000px){.featstrip{grid-template-columns:repeat(2,1fr)}}
+
+/* v8: ranked board above the fold */
+.topboard{margin:7px 0;padding:7px 10px 4px}
+.topboard h2{margin-bottom:2px}
+.topboard table.board td{padding:3px 6px}
+.topboard .proto .slug{font-size:10px}

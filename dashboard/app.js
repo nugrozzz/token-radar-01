@@ -92,7 +92,7 @@ function header() {
   const wrap = el('div');
   const mast = el('div', 'masthead');
   const left = el('div');
-  const h1 = el('h1'); h1.innerHTML = 'LAUNCH <span class="accent">RADAR</span> <span class="ver">v7</span>';
+  const h1 = el('h1'); h1.innerHTML = 'LAUNCH <span class="accent">RADAR</span> <span class="ver">v8</span>';
   left.append(h1, el('div', 'sub',
     'Pre-token protocols ranked by what their launch would be worth — and what to do about each one. ' +
     'Every coefficient is fitted in the run that wrote this page, on ' + E.clean_comps +
@@ -133,6 +133,53 @@ function featureStrip() {
     cell.append(el('b', '', k), el('span', '', v));
     wrap.append(cell);
   }
+  return wrap;
+}
+// The actual board, above the fold: top ranked rows with farm verdicts.
+// Same rows/verdict function as the full board below; click opens the dossier.
+function topBoard(rerender) {
+  const counts = { FARM: 0, MARGINAL: 0, WAIT: 0 };
+  for (const r of R.rows) counts[verdictAt(r, state.capital, state.pool, state.hurdle).tier]++;
+  const wrap = el('div', 'panel topboard');
+  const h = el('h2', '', 'The board — top 10 of ' + R.board_size + ' ranked pre-token protocols');
+  const sub = el('span', 'dim', ' · ' + counts.FARM + ' FARM · ' + counts.MARGINAL + ' MARGINAL · ' +
+    counts.WAIT + ' WAIT at ' + fmtFull(state.capital) + ' — full board with search, sliders and export below; click a row for its dossier');
+  h.append(sub);
+  wrap.append(h);
+  const table = el('table', 'board');
+  const head = el('tr');
+  for (const [t, cls] of [['# (range)', ''], ['Protocol', ''], ['TVL', 'num'], ['7d', 'num'], ['Age', 'num'],
+    ['Launch odds', 'num'], ['If launches', 'num'], ['Implied (P25–P75)', 'num'], ['Verdict · net/h', 'num']]) {
+    head.append(el('th', cls, t));
+  }
+  table.append(head);
+  for (const r of R.rows.slice(0, 10)) {
+    const v = verdictAt(r, state.capital, state.pool, state.hurdle);
+    const tr = el('tr');
+    tr.onclick = () => { state.detail = r.slug; setHash(); rerender(); };
+    const rank = el('td', 'rank');
+    rank.innerHTML = r.rank + ' <span class="range">(' + r.rank_range.p10 + '–' + r.rank_range.p90 + ')</span>';
+    const whisk = el('div', 'whisker');
+    const bar = el('i');
+    bar.style.left = (100 * (r.rank_range.p10 - 1) / R.board_size) + '%';
+    bar.style.width = Math.max(2, 100 * (r.rank_range.p90 - r.rank_range.p10) / R.board_size) + '%';
+    const dotEl = el('b'); dotEl.style.left = (100 * (r.rank - 1) / R.board_size) + '%';
+    whisk.append(bar, dotEl); rank.append(whisk);
+    const proto = el('td', 'proto', r.name);
+    if (r.watchlist) proto.append(el('span', 'watch', 'WATCHLIST'));
+    proto.append(el('span', 'slug', r.slug + ' · ' + (r.category || 'Uncategorized') + ' · ' + r.chains.slice(0, 3).join(', ')));
+    const verdict = el('td', 'num');
+    verdict.append(el('span', 'tier ' + v.tier, v.tier),
+      document.createTextNode(' ' + (v.perHour >= 0 ? '+$' : '−$') + Math.abs(v.perHour).toFixed(1) + '/h'));
+    tr.append(rank, proto, el('td', 'num', fmtUsd(r.tvl_usd)),
+      el('td', 'num ' + ((r.change_7d || 0) >= 0 ? 'pos' : 'neg'), fmtPct(r.change_7d)),
+      el('td', 'num', fmtAge(r.age_days)),
+      el('td', 'num', Math.round(r.launch_odds * 100) + '%'), el('td', 'num', fmtUsd(r.value_if_launch_usd)),
+      el('td', 'num', fmtUsd(r.implied_value_usd) + ' (' + fmtUsd(r.implied_range.p25) + '–' + fmtUsd(r.implied_range.p75) + ')'),
+      verdict);
+    table.append(tr);
+  }
+  wrap.append(table);
   return wrap;
 }
 function judgeLine() {
@@ -688,7 +735,7 @@ function render(keepScroll) {
   main.innerHTML = '';
   main.setAttribute('aria-busy', 'false');
   const rerender = (keep) => render(keep);
-  main.append(header(), featureStrip(), metrics(), accounting(), judgeLine(), checkStrip(), evidencePanels(), neverFarm(), controls(rerender));
+  main.append(header(), metrics(), topBoard(rerender), featureStrip(), accounting(), judgeLine(), checkStrip(), evidencePanels(), neverFarm(), controls(rerender));
   const tabs = el('div', 'tabs');
   for (const [id, label] of [['board', 'The board — pre-token, ranked'], ['proof', 'Proof — held-out tests'],
     ['accounting', 'Accounting — ' + R.protocols_size + '/' + R.protocols_size], ['comps', 'Clean comps — the peers']]) {
